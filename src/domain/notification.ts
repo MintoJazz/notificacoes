@@ -32,3 +32,29 @@ export function assertCanRetry(notification: Notification): void {
     throw new ConflictError(`número máximo de tentativas (${MAX_NOTIFICATION_ATTEMPTS}) atingido`);
   }
 }
+
+export function markAsSent(
+  notification: Notification,
+  providerId: string,
+  sentAt: Date,
+): Notification {
+  assertCanRetry(notification);
+  return {
+    ...notification,
+    status: 'SENT',
+    attempts: notification.attempts + 1,
+    providerId,
+    sentAt,
+    lastError: null,
+  };
+}
+
+export function markAsFailed(notification: Notification, errorMessage: string): Notification {
+  assertCanRetry(notification);
+  return {
+    ...notification,
+    status: 'FAILED',
+    attempts: notification.attempts + 1,
+    lastError: errorMessage,
+  };
+}

@@ -1,5 +1,5 @@
 import type { Contact } from '../../domain/contact.js';
-import type { Notification } from '../../domain/notification.js';
+import { markAsFailed, markAsSent, type Notification } from '../../domain/notification.js';
 import type { ChannelPolicy } from '../../domain/policies/channel.policy.js';
 import type { Channel } from '../../domain/types.js';
 import type { Clock } from '../ports/clock.js';
@@ -28,10 +28,11 @@ export class NotificationDeliverer {
   async deliver(notification: Notification, contact: Contact): Promise<DeliveryResult> {
     const sender = this.senders.get(notification.channel);
     if (!sender) {
+      const failed = markAsFailed(notification, `canal desconhecido: ${notification.channel}`);
       const updated = await this.notificationRepo.update(notification.id, {
-        status: 'FAILED',
-        attempts: notification.attempts + 1,
-        lastError: `canal desconhecido: ${notification.channel}`,
+        status: failed.status,
+        attempts: failed.attempts,
+        lastError: failed.lastError,
       });
       return { notification: updated, delivered: false };
     }
@@ -43,20 +44,25 @@ export class NotificationDeliverer {
         subject: notification.subject,
       });
 
+      const sent = markAsSent(notification, providerId, this.clock.now());
       const updated = await this.notificationRepo.update(notification.id, {
-        status: 'SENT',
-        attempts: notification.attempts + 1,
-        providerId,
-        sentAt: this.clock.now(),
-        lastError: null,
+        status: sent.status,
+        attempts: sent.attempts,
+        providerId: sent.providerId,
+        sentAt: sent.sentAt,
+        lastError: sent.lastError,
       });
 
       return { notification: updated, delivered: true };
     } catch (err) {
+      const failed = markAsFailed(
+        notification,
+        err instanceof Error ? err.message : String(err),
+      );
       const updated = await this.notificationRepo.update(notification.id, {
-        status: 'FAILED',
-        attempts: notification.attempts + 1,
-        lastError: err instanceof Error ? err.message : String(err),
+        status: failed.status,
+        attempts: failed.attempts,
+        lastError: failed.lastError,
       });
 
       return { notification: updated, delivered: false };
