@@ -19,8 +19,8 @@ export interface UpdateNotificationData {
 }
 
 export interface NotificationFilters {
-  status?: NotificationStatus;
-  channel?: Channel;
+  status?: string;
+  channel?: string;
   contactId?: number;
 }
 
