@@ -93,6 +93,8 @@ async function waitForReady(baseUrl: string, child: ChildProcess, stderrChunks: 
 export async function startServer(options: {
   databaseUrl: string;
   smsFailureRate: number;
+  /** Variáveis extras (ex.: STORAGE_MODE, CHANNELS) aplicadas por último. */
+  env?: Record<string, string>;
 }): Promise<RunningServer> {
   const port = await getFreePort();
   const baseUrl = `http://127.0.0.1:${port}`;
@@ -105,6 +107,7 @@ export async function startServer(options: {
       PORT: String(port),
       DATABASE_URL: options.databaseUrl,
       SMS_FAILURE_RATE: String(options.smsFailureRate),
+      ...options.env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
     detached: process.platform !== 'win32',
