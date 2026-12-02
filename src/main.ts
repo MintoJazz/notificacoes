@@ -4,6 +4,10 @@ import { InMemoryContactRepository } from './adapters/persistence/memory/in-memo
 import { InMemoryFakeInbox } from './adapters/persistence/memory/in-memory-fake-inbox.js';
 import { InMemoryNotificationRepository } from './adapters/persistence/memory/in-memory-notification.repository.js';
 import { EmailNotificationSender } from './adapters/senders/email-notification.sender.js';
+import {
+  createEtherealTransport,
+  NodemailerEmailSender,
+} from './adapters/senders/nodemailer-email.sender.js';
 import { FakeNotificationSender } from './adapters/senders/fake-notification.sender.js';
 import { SmsNotificationSender } from './adapters/senders/sms-notification.sender.js';
 import { CryptoIdGenerator } from './adapters/system/crypto-id-generator.js';
@@ -36,6 +40,8 @@ export interface AppConfig {
   smsFailureRate: number;
   storageMode: 'prisma' | 'memory';
   databaseUrl?: string;
+  /** Provedor do canal email: "console" (simulado, padrão) ou "ethereal" (SMTP real de teste). */
+  emailProvider?: 'console' | 'ethereal';
   /** Canais ativos, na ordem em que aparecem nas mensagens de erro. */
   channels?: Channel[];
 }
@@ -66,9 +72,12 @@ const CHANNEL_CATALOG: Record<string, (deps: ChannelDeps) => ChannelModule> = {
     policy: new SmsChannelPolicy(),
     sender: new SmsNotificationSender(idGenerator, { failureRate: config.smsFailureRate }),
   }),
-  email: ({ idGenerator }) => ({
+  email: ({ idGenerator, config }) => ({
     policy: new EmailChannelPolicy(),
-    sender: new EmailNotificationSender(idGenerator),
+    sender:
+      config.emailProvider === 'ethereal'
+        ? new NodemailerEmailSender(createEtherealTransport)
+        : new EmailNotificationSender(idGenerator),
   }),
 };
 
@@ -86,6 +95,7 @@ export function loadConfig(): AppConfig {
     : 0.2;
   const storageMode = process.env.STORAGE_MODE === 'memory' ? 'memory' : 'prisma';
   const databaseUrl = process.env.DATABASE_URL;
+  const emailProvider = process.env.EMAIL_PROVIDER === 'ethereal' ? 'ethereal' : 'console';
   const channels = process.env.CHANNELS
     ? process.env.CHANNELS.split(',').map((c) => c.trim()).filter(Boolean)
     : DEFAULT_CHANNELS;
@@ -94,7 +104,7 @@ export function loadConfig(): AppConfig {
     throw new Error('DATABASE_URL não definida');
   }
 
-  return { port, smsFailureRate, storageMode, databaseUrl, channels };
+  return { port, smsFailureRate, storageMode, databaseUrl, emailProvider, channels };
 }
 
 export async function createContainer(config: AppConfig): Promise<AppContainer> {
