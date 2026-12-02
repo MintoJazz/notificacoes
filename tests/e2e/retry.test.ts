@@ -10,7 +10,6 @@ describe('POST /notifications/:id/retry (HTTP caixa-preta)', () => {
     const { status, body } = await requestJson(baseUrlOk, '/notifications/999999/retry', {
       method: 'POST',
     });
-
     expect(status).toBe(404);
     expect(body).toEqual({ error: 'notificação não encontrada' });
   });
@@ -25,11 +24,9 @@ describe('POST /notifications/:id/retry (HTTP caixa-preta)', () => {
         message: 'Já foi',
       }),
     });
-
     const { status, body } = await requestJson(baseUrlOk, `/notifications/${sent.body[0].id}/retry`, {
       method: 'POST',
     });
-
     expect(status).toBe(409);
     expect(body).toEqual({ error: 'notificação já foi enviada' });
   });
@@ -44,19 +41,15 @@ describe('POST /notifications/:id/retry (HTTP caixa-preta)', () => {
         message: 'Bloqueado por opt-out',
       }),
     });
-
     const { status, body } = await requestJson(baseUrlOk, `/notifications/${created.body[0].id}/retry`, {
       method: 'POST',
     });
-
     expect(status).toBe(422);
     expect(body).toEqual({ error: 'contato optou por não receber sms' });
   });
 
   it('retorna 502 quando provedor falha novamente e 409 após 3 tentativas', async () => {
     const contact = await createContact(baseUrlFail);
-
-    // Tentativa 1 (envio inicial)
     const created = await requestJson<any[]>(baseUrlFail, '/notifications', {
       method: 'POST',
       body: JSON.stringify({
@@ -68,7 +61,6 @@ describe('POST /notifications/:id/retry (HTTP caixa-preta)', () => {
     const id = created.body[0].id;
     expect(created.body[0]).toMatchObject({ status: 'FAILED', attempts: 1 });
 
-    // Tentativa 2 (retry -> 502)
     const retry2 = await requestJson(baseUrlFail, `/notifications/${id}/retry`, { method: 'POST' });
     expect(retry2.status).toBe(502);
     expect(retry2.body).toMatchObject({
@@ -78,7 +70,6 @@ describe('POST /notifications/:id/retry (HTTP caixa-preta)', () => {
       lastError: 'operadora de SMS indisponível',
     });
 
-    // Tentativa 3 (retry -> 502)
     const retry3 = await requestJson(baseUrlFail, `/notifications/${id}/retry`, { method: 'POST' });
     expect(retry3.status).toBe(502);
     expect(retry3.body).toMatchObject({
@@ -88,7 +79,6 @@ describe('POST /notifications/:id/retry (HTTP caixa-preta)', () => {
       lastError: 'operadora de SMS indisponível',
     });
 
-    // Tentativa 4 (bloqueada -> 409)
     const retry4 = await requestJson(baseUrlFail, `/notifications/${id}/retry`, { method: 'POST' });
     expect(retry4.status).toBe(409);
     expect(retry4.body).toEqual({ error: 'número máximo de tentativas (3) atingido' });
@@ -115,7 +105,6 @@ describe('POST /notifications/:id/retry (HTTP caixa-preta)', () => {
       } finally {
         await failingServer.stop();
       }
-
       const recoveredServer = await startServer({ databaseUrl: db.databaseUrl, smsFailureRate: 0 });
       try {
         const retried = await requestJson(
@@ -144,7 +133,7 @@ describe('POST /notifications/:id/retry (HTTP caixa-preta)', () => {
 describe('divergências do original', () => {
   const baseUrlOk = inject('baseUrlSmsOk');
 
-  it('retry de e-mail criado sem subject consegue enviar (200) porque o retry não valida subject', async () => {
+  it('retry de e-mail criado sem subject retorna 422 usando a mesma policy do envio', async () => {
     const contact = await createContact(baseUrlOk);
     const created = await requestJson<any[]>(baseUrlOk, '/notifications', {
       method: 'POST',
@@ -154,16 +143,20 @@ describe('divergências do original', () => {
         message: 'Sem assunto',
       }),
     });
-    expect(created.body[0]).toMatchObject({ status: 'FAILED', attempts: 0, lastError: 'email exige subject' });
+    expect(created.body[0]).toMatchObject({
+      status: 'FAILED',
+      attempts: 0,
+      lastError: 'email exige subject',
+    });
 
     const retried = await requestJson(baseUrlOk, `/notifications/${created.body[0].id}/retry`, {
       method: 'POST',
     });
-    expect(retried.status).toBe(200);
-    expect(retried.body).toMatchObject({ status: 'SENT', attempts: 1, lastError: null });
+    expect(retried.status).toBe(422);
+    expect(retried.body).toEqual({ error: 'email exige subject' });
   });
 
-  it('retry de SMS com mais de 160 caracteres consegue enviar (200) porque o retry não valida tamanho', async () => {
+  it('retry de SMS com mais de 160 caracteres retorna 422 usando a mesma policy do envio', async () => {
     const contact = await createContact(baseUrlOk);
     const created = await requestJson<any[]>(baseUrlOk, '/notifications', {
       method: 'POST',
@@ -182,8 +175,8 @@ describe('divergências do original', () => {
     const retried = await requestJson(baseUrlOk, `/notifications/${created.body[0].id}/retry`, {
       method: 'POST',
     });
-    expect(retried.status).toBe(200);
-    expect(retried.body).toMatchObject({ status: 'SENT', attempts: 1, lastError: null });
+    expect(retried.status).toBe(422);
+    expect(retried.body).toEqual({ error: 'mensagem de SMS não pode passar de 160 caracteres' });
   });
 
   it('rate limit conta channels.length antes da deduplicação via Set', async () => {
@@ -196,12 +189,11 @@ describe('divergências do original', () => {
         message: '6 canais repetidos',
       }),
     });
-
     expect(res.status).toBe(429);
     expect(res.body).toEqual({ error: 'limite de 5 notificações por minuto para este contato' });
   });
 
-  it('GET /notifications/:id retorna contact.optOut como string crua em vez de array', async () => {
+  it('GET /notifications/:id retorna contact.optOut como array de domínio', async () => {
     const contact = await createContact(baseUrlOk, { optOut: ['sms'] });
     const created = await requestJson<any[]>(baseUrlOk, '/notifications', {
       method: 'POST',
@@ -214,6 +206,6 @@ describe('divergências do original', () => {
 
     const detail = await requestJson(baseUrlOk, `/notifications/${created.body[0].id}`);
     expect(detail.status).toBe(200);
-    expect(detail.body.contact.optOut).toBe('sms');
+    expect(detail.body.contact.optOut).toEqual(['sms']);
   });
 });
