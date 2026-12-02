@@ -1,5 +1,5 @@
 import { ValidationError } from './errors.js';
-import { isValidChannel, type Channel } from './types.js';
+import type { Channel } from './types.js';
 
 export interface Contact {
   id: number;
@@ -20,12 +20,15 @@ export interface NewContactProps {
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const E164_PHONE_REGEX = /^\+\d{10,15}$/;
 
-export function validateNewContact(input: {
-  name?: unknown;
-  email?: unknown;
-  phone?: unknown;
-  optOut?: unknown;
-}): NewContactProps {
+export function validateNewContact(
+  input: {
+    name?: unknown;
+    email?: unknown;
+    phone?: unknown;
+    optOut?: unknown;
+  },
+  knownChannels: readonly Channel[],
+): NewContactProps {
   if (!input.name || typeof input.name !== 'string' || input.name.trim().length < 2) {
     throw new ValidationError('name é obrigatório (mínimo 2 caracteres)');
   }
@@ -46,8 +49,11 @@ export function validateNewContact(input: {
 
   let optOut: Channel[] = [];
   if (input.optOut !== undefined) {
-    if (!Array.isArray(input.optOut) || input.optOut.some((c) => !isValidChannel(c))) {
-      throw new ValidationError('optOut deve ser uma lista com: fake, sms, email');
+    if (
+      !Array.isArray(input.optOut) ||
+      input.optOut.some((c) => typeof c !== 'string' || !knownChannels.includes(c))
+    ) {
+      throw new ValidationError(`optOut deve ser uma lista com: ${knownChannels.join(', ')}`);
     }
     optOut = input.optOut;
   }

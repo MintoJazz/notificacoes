@@ -50,7 +50,7 @@ function makeSut() {
   return {
     clock,
     smsSender,
-    createContact: new CreateContactUseCase(contactRepo),
+    createContact: new CreateContactUseCase(contactRepo, ['fake', 'sms', 'email']),
     sendNotification: new SendNotificationUseCase(contactRepo, notificationRepo, deliverer, clock),
     retryNotification: new RetryNotificationUseCase(notificationRepo, deliverer),
   };
@@ -133,5 +133,18 @@ describe('Casos de uso (unitários com fakes em memória)', () => {
     expect(r3.notification).toMatchObject({ status: 'SENT', attempts: 3, lastError: null });
 
     await expect(retryNotification.execute(n1.id)).rejects.toThrow(ConflictError);
+  });
+
+  it('canais suportados vêm das policies registradas, não de uma lista fixa no domínio', async () => {
+    const { createContact, sendNotification } = makeSut();
+    const contact = await createContact.execute({ name: 'Ana', phone: '+5551999998888' });
+
+    await expect(
+      sendNotification.execute({ contactId: contact.id, channels: ['whatsapp'], message: 'oi' }),
+    ).rejects.toThrow(new ValidationError('canal desconhecido: whatsapp'));
+
+    await expect(
+      createContact.execute({ name: 'Bia', phone: '+5551999998888', optOut: ['whatsapp'] }),
+    ).rejects.toThrow(new ValidationError('optOut deve ser uma lista com: fake, sms, email'));
   });
 });

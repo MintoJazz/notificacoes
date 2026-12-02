@@ -4,7 +4,7 @@ import {
   RATE_LIMIT_WINDOW_MS,
   type Notification,
 } from '../../domain/notification.js';
-import { isValidChannel, type Channel } from '../../domain/types.js';
+import type { Channel } from '../../domain/types.js';
 import type { Clock } from '../ports/clock.js';
 import type { ContactRepository } from '../ports/contact-repository.js';
 import type { NotificationRepository } from '../ports/notification-repository.js';
@@ -39,7 +39,7 @@ export class SendNotificationUseCase {
     }
 
     for (const ch of channels) {
-      if (!isValidChannel(ch)) {
+      if (typeof ch !== 'string' || !this.deliverer.supports(ch)) {
         throw new ValidationError(`canal desconhecido: ${ch}`);
       }
     }

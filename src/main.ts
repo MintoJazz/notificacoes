@@ -10,6 +10,9 @@ import { CryptoIdGenerator } from './adapters/system/crypto-id-generator.js';
 import { SystemClock } from './adapters/system/system-clock.js';
 import type { ContactRepository } from './application/ports/contact-repository.js';
 import type { NotificationRepository } from './application/ports/notification-repository.js';
+import type { Clock } from './application/ports/clock.js';
+import type { FakeInbox } from './application/ports/fake-inbox.js';
+import type { IdGenerator } from './application/ports/id-generator.js';
 import type { NotificationSender } from './application/ports/notification-sender.js';
 import { NotificationDeliverer } from './application/services/notification-deliverer.js';
 import { CreateContactUseCase } from './application/use-cases/create-contact.js';
@@ -33,7 +36,43 @@ export interface AppConfig {
   smsFailureRate: number;
   storageMode: 'prisma' | 'memory';
   databaseUrl?: string;
+  /** Canais ativos, na ordem em que aparecem nas mensagens de erro. */
+  channels?: Channel[];
 }
+
+/** Dependências compartilhadas que as fábricas de canal podem usar. */
+interface ChannelDeps {
+  config: AppConfig;
+  clock: Clock;
+  idGenerator: IdGenerator;
+  fakeInbox: FakeInbox;
+}
+
+interface ChannelModule {
+  policy: ChannelPolicy;
+  sender: NotificationSender;
+}
+
+/**
+ * Catálogo de canais conhecidos pela aplicação. Adicionar um canal novo é
+ * adicionar uma entrada aqui (policy + sender) — domínio e casos de uso não mudam.
+ */
+const CHANNEL_CATALOG: Record<string, (deps: ChannelDeps) => ChannelModule> = {
+  fake: ({ fakeInbox, idGenerator, clock }) => ({
+    policy: new FakeChannelPolicy(),
+    sender: new FakeNotificationSender(fakeInbox, idGenerator, clock),
+  }),
+  sms: ({ idGenerator, config }) => ({
+    policy: new SmsChannelPolicy(),
+    sender: new SmsNotificationSender(idGenerator, { failureRate: config.smsFailureRate }),
+  }),
+  email: ({ idGenerator }) => ({
+    policy: new EmailChannelPolicy(),
+    sender: new EmailNotificationSender(idGenerator),
+  }),
+};
+
+const DEFAULT_CHANNELS: Channel[] = ['fake', 'sms', 'email'];
 
 export interface AppContainer {
   useCases: HttpUseCases;
@@ -47,12 +86,15 @@ export function loadConfig(): AppConfig {
     : 0.2;
   const storageMode = process.env.STORAGE_MODE === 'memory' ? 'memory' : 'prisma';
   const databaseUrl = process.env.DATABASE_URL;
+  const channels = process.env.CHANNELS
+    ? process.env.CHANNELS.split(',').map((c) => c.trim()).filter(Boolean)
+    : DEFAULT_CHANNELS;
 
   if (storageMode === 'prisma' && !databaseUrl) {
     throw new Error('DATABASE_URL não definida');
   }
 
-  return { port, smsFailureRate, storageMode, databaseUrl };
+  return { port, smsFailureRate, storageMode, databaseUrl, channels };
 }
 
 export async function createContainer(config: AppConfig): Promise<AppContainer> {
@@ -69,17 +111,13 @@ export async function createContainer(config: AppConfig): Promise<AppContainer> 
     notificationRepo = new InMemoryNotificationRepository(contactRepo, clock);
   } else {
     // Import dinâmico: no modo memória o Prisma nem chega a ser carregado.
-    const [
-      { PrismaClient },
-      { PrismaBetterSqlite3 },
-      { PrismaContactRepository },
-      { PrismaNotificationRepository },
-    ] = await Promise.all([
-      import('@prisma/client'),
-      import('@prisma/adapter-better-sqlite3'),
-      import('./adapters/persistence/prisma/prisma-contact.repository.js'),
-      import('./adapters/persistence/prisma/prisma-notification.repository.js'),
-    ]);
+    const [{ PrismaClient }, { PrismaBetterSqlite3 }, { PrismaContactRepository }, { PrismaNotificationRepository }] =
+      await Promise.all([
+        import('@prisma/client'),
+        import('@prisma/adapter-better-sqlite3'),
+        import('./adapters/persistence/prisma/prisma-contact.repository.js'),
+        import('./adapters/persistence/prisma/prisma-notification.repository.js'),
+      ]);
     const prisma = new PrismaClient({
       adapter: new PrismaBetterSqlite3({ url: config.databaseUrl! }),
     });
@@ -90,22 +128,25 @@ export async function createContainer(config: AppConfig): Promise<AppContainer> 
     };
   }
 
-  const policies = new Map<Channel, ChannelPolicy>([
-    ['fake', new FakeChannelPolicy()],
-    ['sms', new SmsChannelPolicy()],
-    ['email', new EmailChannelPolicy()],
-  ]);
-
-  const senders = new Map<Channel, NotificationSender>([
-    ['fake', new FakeNotificationSender(fakeInbox, idGenerator, clock)],
-    ['sms', new SmsNotificationSender(idGenerator, { failureRate: config.smsFailureRate })],
-    ['email', new EmailNotificationSender(idGenerator)],
-  ]);
+  const channels = config.channels ?? DEFAULT_CHANNELS;
+  const policies = new Map<Channel, ChannelPolicy>();
+  const senders = new Map<Channel, NotificationSender>();
+  for (const name of channels) {
+    const factory = CHANNEL_CATALOG[name];
+    if (!factory) {
+      throw new Error(
+        `canal "${name}" não existe no catálogo (disponíveis: ${Object.keys(CHANNEL_CATALOG).join(', ')})`,
+      );
+    }
+    const { policy, sender } = factory({ config, clock, idGenerator, fakeInbox });
+    policies.set(name, policy);
+    senders.set(name, sender);
+  }
 
   const deliverer = new NotificationDeliverer(policies, senders, notificationRepo, clock);
 
   const useCases: HttpUseCases = {
-    createContact: new CreateContactUseCase(contactRepo),
+    createContact: new CreateContactUseCase(contactRepo, channels),
     listContacts: new ListContactsUseCase(contactRepo),
     getContact: new GetContactUseCase(contactRepo),
     sendNotification: new SendNotificationUseCase(contactRepo, notificationRepo, deliverer, clock),

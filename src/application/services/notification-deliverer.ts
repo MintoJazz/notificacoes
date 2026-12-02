@@ -19,6 +19,15 @@ export class NotificationDeliverer {
     private readonly clock: Clock,
   ) {}
 
+  /** Canais suportados = canais com policy registrada no composition root. */
+  supportedChannels(): Channel[] {
+    return [...this.policies.keys()];
+  }
+
+  supports(channel: Channel): boolean {
+    return this.policies.has(channel) && this.senders.has(channel);
+  }
+
   validate(channel: Channel, contact: Contact, message: string, subject: string | null): string | null {
     const policy = this.policies.get(channel);
     if (!policy) return `canal desconhecido: ${channel}`;
