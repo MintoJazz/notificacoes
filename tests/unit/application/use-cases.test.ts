@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ConflictError, NotFoundError, RateLimitError, ValidationError } from '../../../src/domain/errors.js';
+import {
+  ChannelPolicyError,
+  ConflictError,
+  NotFoundError,
+  RateLimitError,
+  ValidationError,
+} from '../../../src/domain/errors.js';
 import {
   EmailChannelPolicy,
   FakeChannelPolicy,
@@ -92,7 +98,7 @@ describe('Casos de uso (unitários com fakes em memória)', () => {
       message: 'sem assunto',
     });
     expect(emailFailed.status).toBe('FAILED');
-    await expect(retryNotification.execute(emailFailed.id)).rejects.toThrow(ValidationError);
+    await expect(retryNotification.execute(emailFailed.id)).rejects.toThrow(ChannelPolicyError);
 
     const [smsFailed] = await sendNotification.execute({
       contactId: contact.id,
@@ -100,7 +106,7 @@ describe('Casos de uso (unitários com fakes em memória)', () => {
       message: 'x'.repeat(161),
     });
     expect(smsFailed.status).toBe('FAILED');
-    await expect(retryNotification.execute(smsFailed.id)).rejects.toThrow(ValidationError);
+    await expect(retryNotification.execute(smsFailed.id)).rejects.toThrow(ChannelPolicyError);
   });
 
   it('retry trata recuperação, falha do provedor, limite de 3 tentativas e 404/409', async () => {

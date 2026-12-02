@@ -7,5 +7,6 @@ export abstract class DomainError extends Error {
 
 export class NotFoundError extends DomainError {}
 export class ValidationError extends DomainError {}
+export class ChannelPolicyError extends DomainError {}
 export class RateLimitError extends DomainError {}
 export class ConflictError extends DomainError {}

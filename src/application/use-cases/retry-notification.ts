@@ -1,4 +1,4 @@
-import { NotFoundError, ValidationError } from '../../domain/errors.js';
+import { ChannelPolicyError, NotFoundError } from '../../domain/errors.js';
 import { assertCanRetry, type Notification } from '../../domain/notification.js';
 import type { NotificationRepository } from '../ports/notification-repository.js';
 import type { NotificationDeliverer } from '../services/notification-deliverer.js';
@@ -27,7 +27,7 @@ export class RetryNotificationUseCase {
       found.subject,
     );
     if (validationError) {
-      throw new ValidationError(validationError);
+      throw new ChannelPolicyError(validationError);
     }
 
     return this.deliverer.deliver(found, found.contact);
