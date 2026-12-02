@@ -3,7 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
-  "description": "Aula 07 - serviço de notificações multicanal (fake, SMS, e-mail) escrito propositalmente em um único arquivo, como ponto de partida para refatoração para Ports and Adapters.",
+  "description": "Serviço de notificações multicanal (fake, SMS, e-mail, WhatsApp) refatorado para Ports and Adapters (arquitetura hexagonal).",
   "scripts": {
     "postinstall": "prisma generate",
     "dev": "tsx src/index.ts",
