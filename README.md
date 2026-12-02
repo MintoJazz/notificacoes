@@ -9,7 +9,7 @@ API que envia notificações para contatos por vários canais:
 | `email`    | Imprime no console um "e-mail". Com `EMAIL_PROVIDER=ethereal`, envia via SMTP de verdade (Ethereal). |
 | `whatsapp` | **Canal novo (Etapa 9)**, simulado. Desligado por padrão; ative com `CHANNELS`.            |
 
-O projeto começou como um único arquivo (`src/index.ts`, preservado no commit `1752308`), com configuração, banco, regras de negócio, provedores e rotas HTTP misturados. Ele foi refatorado para **arquitetura hexagonal (Ports and Adapters)** sem mudar o contrato da API. A única exceção é intencional e está em [Divergências](#regras-de-negócio-e-divergências-do-original).
+O projeto começou como um único arquivo (`src/index.ts`, preservado no commit `1752308`), com configuração, banco, regras de negócio, provedores e rotas HTTP misturados. Ele foi refatorado para **arquitetura hexagonal (Ports and Adapters)** sem mudar o contrato da API. As poucas exceções são intencionais (correções de bugs do original) e estão listadas em [Divergências](#regras-de-negócio-e-divergências-do-original).
 
 ---
 
@@ -159,13 +159,14 @@ Regras encontradas no `index.ts` original e onde vivem agora:
 
 **Duplicações e divergências encontradas** (enviar e reenviar eram cópia e cola):
 
-1. **Retry não validava `subject` de e-mail** nem **o limite de 160 caracteres do SMS**, então uma notificação reprovada no envio "passava" no retry com 200. **Corrigido:** o retry agora usa a mesma `ChannelPolicy` e responde **422**. Esta é a **única mudança de contrato, feita de propósito**: manter o bug exigiria duplicar regras de novo. Os dois testes e2e do bloco "divergências do original" foram atualizados no commit `06bd0b4` para registrar o novo comportamento.
-2. O envio gravava `attempts: 1` fixo, e o retry gravava `attempts + 1`. Agora as duas operações usam `markAsSent`/`markAsFailed` (`attempts + 1`). O resultado é o mesmo, porque o envio parte de 0.
-3. Só o retry zerava `lastError` no sucesso. Agora `markAsSent` sempre zera.
-4. A lógica dos três provedores aparecia duas vezes, idêntica. Agora existe um sender por canal.
-5. O rate limit conta `channels.length` **antes** de deduplicar (`["fake","fake"]` conta 2 e envia 1). **Mantido** para preservar o contrato, e registrado aqui.
-6. Uma falha de validação no envio cria registro `FAILED`; no retry, responde 422 sem gravar nada. **Mantido** (é o contrato).
-7. Erros não tratados (ex.: `GET /contacts/abc` → `NaN` no Prisma) devolviam 500 com detalhes internos. Agora ids inválidos dão 400 no adaptador, e qualquer erro inesperado vira 500 genérico, sem stack trace nem mensagem do Prisma.
+1. **Retry não validava `subject` de e-mail** nem **o limite de 160 caracteres do SMS**, então uma notificação reprovada no envio "passava" no retry com 200. **Corrigido:** o retry agora usa a mesma `ChannelPolicy` e responde **422**. **Mudança de contrato consciente**: manter o bug exigiria duplicar regras de novo. Os testes e2e do bloco "divergências do original" foram atualizados no commit `0f5ab38` para registrar o novo comportamento.
+2. **`optOut` em dois formatos**: `/contacts` devolvia `optOut` como lista (`["sms"]`), mas `GET /notifications/:id` devolvia o contato embutido com `optOut` como texto cru do banco (`"sms"`), porque a conversão era repetida à mão em cada rota e foi esquecida nessa. **Corrigido:** o mapper do Prisma converte uma vez só, e o contato aparece sempre como lista. É a segunda mudança de contrato consciente, registrada no mesmo bloco de testes e2e (`0f5ab38`).
+3. O envio gravava `attempts: 1` fixo, e o retry gravava `attempts + 1`. Agora as duas operações usam `markAsSent`/`markAsFailed` (`attempts + 1`). O resultado é o mesmo, porque o envio parte de 0.
+4. Só o retry zerava `lastError` no sucesso. Agora `markAsSent` sempre zera.
+5. A lógica dos três provedores aparecia duas vezes, idêntica. Agora existe um sender por canal.
+6. O rate limit conta `channels.length` **antes** de deduplicar (`["fake","fake"]` conta 2 e envia 1). **Mantido** para preservar o contrato, e registrado aqui.
+7. Uma falha de validação no envio cria registro `FAILED`; no retry, responde 422 sem gravar nada. **Mantido** (é o contrato).
+8. Erros não tratados (ex.: `GET /contacts/abc` → `NaN` no Prisma) devolviam 500 com detalhes internos. Agora ids inválidos dão 400 no adaptador (terceira mudança consciente, só em caminho de erro), e qualquer erro inesperado vira 500 genérico, sem stack trace nem mensagem do Prisma.
 
 ---
 
@@ -183,14 +184,14 @@ Regras encontradas no `index.ts` original e onde vivem agora:
 
 ## Etapa 9 — provas da arquitetura
 
-Nenhum item abaixo alterou o domínio existente nem os casos de uso. O pré-requisito foi o commit `6b36651` ("abre a fronteira de canais"), onde voltamos e revimos a fronteira, como o roteiro pede: `Channel` deixou de ser uma união fechada `'fake'|'sms'|'email'` no domínio, e os canais suportados passaram a ser os registrados no composition root.
+Nenhum item abaixo alterou o domínio existente nem os casos de uso. O pré-requisito foi o commit `c008057` ("abre a fronteira de canais"), onde voltamos e revimos a fronteira, como o roteiro pede: `Channel` deixou de ser uma união fechada `'fake'|'sms'|'email'` no domínio, e os canais suportados passaram a ser os registrados no composition root.
 
 | Item                               | Commit    | O que foi alterado                                                                 |
 | ---------------------------------- | --------- | ---------------------------------------------------------------------------------- |
-| Canal novo (WhatsApp)              | `56ab736` | **Só arquivos novos** (policy, sender, testes) + 1 entrada no catálogo do `main.ts`. |
-| E-mail real (Nodemailer/Ethereal)  | `037cc75` | Sender novo + escolha por `EMAIL_PROVIDER` no `main.ts`.                       |
-| CLI                                | `f7cb39d` | `adapters/cli/` + `src/cli.ts`, reutilizando os mesmos casos de uso.                |
-| Só repositórios em memória         | `afd1689` | `main.ts` carrega o Prisma sob demanda; `npm run dev:memory`.                       |
+| Canal novo (WhatsApp)              | `a916571` | **Só arquivos novos** (policy, sender, testes) + 1 entrada no catálogo do `main.ts`. |
+| E-mail real (Nodemailer/Ethereal)  | `d40c34f` | Sender novo + escolha por `EMAIL_PROVIDER` no `main.ts`.                       |
+| CLI                                | `5e6e331` | `adapters/cli/` + `src/cli.ts`, reutilizando os mesmos casos de uso.                |
+| Só repositórios em memória         | `e1ea8d5` | Nada no código: o `main.ts` já carrega o Prisma sob demanda. Só o script `npm run dev:memory` e um e2e provando. |
 
 ```bash
 # Canal novo pela API
@@ -224,7 +225,7 @@ npm run dev:memory
 
 ## Checklist de entrega
 
-- [x] Todas as rotas respondem com os mesmos status e formatos da versão original (exceto a correção intencional da divergência 1, documentada acima).
+- [x] Todas as rotas respondem com os mesmos status e formatos da versão original (exceto as correções intencionais das divergências 1, 2 e 8, documentadas acima).
 - [x] Domínio e casos de uso não importam `express`, `@prisma/client` nem nada de `node_modules` de infraestrutura.
 - [x] Nenhuma regra de negócio está duplicada.
 - [x] Existe um único lugar que instancia e conecta as dependências (`src/main.ts`).
