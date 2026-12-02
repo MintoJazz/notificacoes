@@ -10,6 +10,7 @@ import {
 } from './adapters/senders/nodemailer-email.sender.js';
 import { FakeNotificationSender } from './adapters/senders/fake-notification.sender.js';
 import { SmsNotificationSender } from './adapters/senders/sms-notification.sender.js';
+import { WhatsAppNotificationSender } from './adapters/senders/whatsapp-notification.sender.js';
 import { CryptoIdGenerator } from './adapters/system/crypto-id-generator.js';
 import { SystemClock } from './adapters/system/system-clock.js';
 import type { ContactRepository } from './application/ports/contact-repository.js';
@@ -33,6 +34,7 @@ import {
   SmsChannelPolicy,
   type ChannelPolicy,
 } from './domain/policies/channel.policy.js';
+import { WhatsAppChannelPolicy } from './domain/policies/whatsapp-channel.policy.js';
 import type { Channel } from './domain/types.js';
 
 export interface AppConfig {
@@ -78,6 +80,10 @@ const CHANNEL_CATALOG: Record<string, (deps: ChannelDeps) => ChannelModule> = {
       config.emailProvider === 'ethereal'
         ? new NodemailerEmailSender(createEtherealTransport)
         : new EmailNotificationSender(idGenerator),
+  }),
+  whatsapp: ({ idGenerator }) => ({
+    policy: new WhatsAppChannelPolicy(),
+    sender: new WhatsAppNotificationSender(idGenerator),
   }),
 };
 
